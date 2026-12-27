@@ -1,0 +1,56 @@
+namespace probe
+
+fn check(a: str, b: str, s: str) needs { std.sys.Stdio } {
+    let r = balanced_match.range(a, b, s)
+    let v = balanced_match.balanced_view(a, b, s)
+    if balanced_match.balanced(a, b, s) is .Some(m) {
+        if r is .Some(pair) {
+            let hit = v ?? return
+            if pair.start == m.start && pair.end == m.end && hit.start == m.start && hit.end == m.end
+                && hit.pre == m.pre && hit.body == m.body && hit.post == m.post {
+                let line = "${m.start}|${m.end}|${m.pre}|${m.body}|${m.post}\n"
+                let _ = std.sys.Stdio.write_out(line) ?? return
+                return
+            }
+        }
+    } else if r is .None && v is .None {
+        let _ = std.sys.Stdio.write_out("-\n") ?? return
+        return
+    }
+    std.sys.Stdio.eprintln("range mismatch")
+}
+
+fn sweep(a: str, b: str) needs { std.sys.Stdio } {
+    for i in 1..4096u64 {
+        let text = ""
+        let bit = 1u64
+        while bit <= i / 2 { bit *= 2 }
+        while bit > 1 {
+            bit /= 2
+            text.push(if (i & bit) == 0 { "a" } else { "b" })
+        }
+        check(a, b, text)
+    }
+}
+
+fn stress() needs { std.sys.Stdio } {
+    for i in 0..2048u64 {
+        let text = ""
+        for j in 0..(i % 5) { text.push("z") }
+        for j in 0..(1 + i % 39) { text.push("{") }
+        let seed = i + 1
+        for j in 0..(32 + i % 211) {
+            seed = seed * 48271 % 2147483647
+            text.push(if seed % 5 == 0 { "{" } else if seed % 5 == 1 { "}" } else { "x" })
+        }
+        for j in 0..(i % 53) { text.push("}") }
+        check("{", "}", text)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio } {
+        // CASES
+        0u8
+    }
+}

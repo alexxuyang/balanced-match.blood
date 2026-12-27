@@ -1,0 +1,56 @@
+namespace probe
+
+fn batch(a: str, b: str, texts: Vec<str>, mode: u64, n: u64) -> (u64, u64) {
+    let sum = 0u64
+    let t = std.perf.now_ns()
+    for i in 0..n {
+        if mode == 1 {
+            if balanced_match.balanced(a, b, texts[i % 4]) is .Some(m) {
+                sum += 1 + m.start + m.end + m.pre.len + m.body.len + m.post.len
+            }
+        } else if mode == 2 {
+            if balanced_match.balanced_view(a, b, texts[i % 4]) is .Some(m) {
+                sum += 1 + m.start + m.end + m.pre.len + m.body.len + m.post.len
+            }
+        } else if balanced_match.range(a, b, texts[i % 4]) is .Some(r) {
+            sum += 1 + r.start + r.end
+        }
+    }
+    (std.perf.now_ns() - t, sum)
+}
+
+fn run(id: u64, a: str, b: str, input: str) needs { std.sys.Stdio } {
+    let texts: Vec<str> = Vec.new()
+    for prefix in ["", "z", "zz", "zzz"] {
+        let text = prefix.clone()
+        text.push(input)
+        if balanced_match.balanced(a, b, text) is .Some(m) {
+            std.sys.Stdio.eprintln("check $id ${m.start}|${m.end}|${m.pre}|${m.body}|${m.post}")
+        } else { std.sys.Stdio.eprintln("check $id -") }
+        texts.push(move text)
+    }
+    for mode in 0..3u64 {
+        let n = 16u64
+        for j in 0..19u64 {
+            let (elapsed, sum) = batch(a, b, texts, mode, n)
+            if j >= 8 {
+                std.sys.Stdio.eprintln("time $id $mode $n $elapsed $sum")
+            } else if elapsed < 2500000 && n < 4194304 {
+                n *= 4
+            }
+        }
+    }
+}
+
+fn repeated(s: str, n: u64) -> str {
+    let out = ""
+    for i in 0..n { out.push(s) }
+    move out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio } {
+        // CASES
+        0u8
+    }
+}

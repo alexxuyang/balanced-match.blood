@@ -1,0 +1,105 @@
+namespace balanced_match
+
+test "nested pair and siblings" {
+    let m = balanced("{", "}", "pre{one{two}}{three}") ?? fail std.Malformed { at: 0 }
+    assert m.start == 3 && m.end == 12
+    assert m.pre == "pre" && m.body == "one{two}" && m.post == "{three}"
+    let next = balanced_from("{", "}", "pre{one{two}}{three}", m.end + 1) ?? fail std.Malformed { at: 0 }
+    assert next.body == "three" && next.pre == "pre{one{two}}" && next.post == ""
+}
+
+test "incomplete outer pair keeps leftmost complete pair" {
+    let m = balanced("{", "}", "{{a}{b}") ?? fail std.Malformed { at: 0 }
+    assert m.pre == "{" && m.body == "a" && m.post == "{b}"
+    assert range("{", "}", "{{{x}}") is .Some(Range { start: 1, end: 5 })
+}
+
+test "ignore unmatched closers" {
+    assert range("{", "}", "}{a}}") is .Some(Range { start: 1, end: 3 })
+    assert range("(", ")", "()") is .Some(Range { start: 0, end: 1 })
+}
+
+test "missing pairs and empty delimiters" {
+    for input in ["", "abc", "{{", "}}", "}{{"] {
+        assert range("{", "}", input) is .None
+        assert balanced("{", "}", input) is .None
+    }
+    assert range("", "}", "{}") is .None
+    assert range("{", "", "{}") is .None
+    assert range_from("{", "}", "{}", std.u64.MAX) is .None
+}
+
+test "multi-character delimiters and overlap" {
+    let m = balanced("<b>", "</b>", "A<b>x<b>y</b>z</b>B") ?? fail std.Malformed { at: 0 }
+    assert m.body == "x<b>y</b>z" && m.post == "B"
+    let t = balanced("{{", "}}", "pre{{{in}}}post") ?? fail std.Malformed { at: 0 }
+    assert t.body == "{in}"
+    let overlap = balanced("<?", "?>", "<?>") ?? fail std.Malformed { at: 0 }
+    assert overlap.body == "" && overlap.end == 1
+}
+
+test "identical delimiters" {
+    assert range("___", "___", "___x___y___") is .Some(Range { start: 0, end: 4 })
+    assert range("aa", "aa", "aaa") is .Some(Range { start: 0, end: 1 })
+}
+
+test "UTF-8 byte offsets" {
+    let m = balanced("【", "】", "😀【中【文】】尾") ?? fail std.Malformed { at: 0 }
+    assert m.start == 4 && m.end == 19
+    assert m.pre == "😀" && m.body == "中【文】" && m.post == "尾"
+    assert range_from("【", "】", "😀【好】", 2) is .Some(Range { start: 4, end: 10 })
+}
+
+test "deep nesting uses no recursive calls" {
+    let text = ""
+    for i in 0..10000u64 { text.push("(") }
+    for i in 0..10000u64 { text.push(")") }
+    assert range("(", ")", text) is .Some(Range { start: 0, end: 19999 })
+}
+
+test "borrowed slices handle offsets, overlap and unicode" {
+    let text = "前【一】后【😀】尾"
+    let first = balanced_view("【", "】", text) ?? fail std.Malformed { at: 0 }
+    assert first.pre == "前" && first.body == "一" && first.post == "后【😀】尾"
+    let second = balanced_view_from("【", "】", text, first.end + 3) ?? fail std.Malformed { at: 0 }
+    assert second.pre == "前【一】后" && second.body == "😀" && second.post == "尾"
+    let hit = balanced_view("<?", "?>", "before<?>after") ?? fail std.Malformed { at: 0 }
+    assert hit.pre == "before" && hit.body == "" && hit.post == "after"
+}
+
+test "delimiter run boundaries and extra closing tokens" {
+    for depth in 1..70u64 {
+        let s = "abc"
+        for i in 0..depth { s.push("[") }
+        s.push("😀")
+        for i in 0..(depth + 10) { s.push("]") }
+        let m = balanced_view("[", "]", s) ?? fail std.Malformed { at: 0 }
+        assert m.start == 3 && m.end == 6 + 2 * depth && m.post == "]]]]]]]]]]"
+    }
+}
+
+test "large incomplete nesting recovers the leftmost fully matched pair" {
+    let s = ""
+    for i in 0..2048u64 { s.push("{") }
+    for i in 0..2046u64 { s.push("}") }
+    s.push("{y}")
+    let r = range("{", "}", s) ?? fail std.Malformed { at: 0 }
+    assert r.start == 2 && r.end == 4093
+}
+
+test "mixed deep nesting and sparse long runs" {
+    let s = "pre"
+    for i in 0..1024u64 { s.push("(abc") }
+    for i in 0..1024u64 { s.push("xyz)") }
+    s.push("tail")
+    let m = balanced_view("(", ")", s) ?? fail std.Malformed { at: 0 }
+    assert m.pre == "pre" && m.post == "tail" && m.end == 8194
+}
+
+test "identical single-byte delimiter and long owned result" {
+    let s = "a|"
+    for i in 0..4096u64 { s.push("abc") }
+    s.push("|end")
+    let m = balanced("|", "|", s) ?? fail std.Malformed { at: 0 }
+    assert m.body.len == 12288 && m.pre == "a" && m.post == "end"
+}

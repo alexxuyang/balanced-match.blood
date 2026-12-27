@@ -1,0 +1,27 @@
+namespace consumer
+
+/// Resolve each regex once, then match the resulting literal strings.
+fn with_patterns(a: regex.Matcher, b: regex.Matcher, text: str) -> Option<balanced_match.Match> {
+    let left = regex.find(a, text) ?? return .None
+    let right = regex.find(b, text) ?? return .None
+    if !text.is_char_boundary(left.lo) || !text.is_char_boundary(left.hi)
+        || !text.is_char_boundary(right.lo) || !text.is_char_boundary(right.hi) { return .None }
+    balanced_match.balanced_from(text[left.lo..left.hi], text[right.lo..right.hi], text, left.lo)
+}
+
+test "resolve whitespace-sensitive delimiters" {
+    let a = regex.Matcher.compile("\\s+\\{\\s+", regex.CompileOptions {})?
+    let b = regex.Matcher.compile("\\s+\\}\\s+", regex.CompileOptions {})?
+    let m = with_patterns(a, b, "pre  {   in{nest}   }  post") ?? fail std.Malformed { at: 0 }
+    assert m.start == 3 && m.end == 17
+    assert m.pre == "pre" && m.body == "in{nest}" && m.post == "post"
+}
+
+test "ignore text before the first regex hit" {
+    let a = regex.Matcher.compile("\\bif\\b", regex.CompileOptions {})?
+    let b = regex.Matcher.compile("\\bend\\b", regex.CompileOptions {})?
+    assert with_patterns(a, b, "gift x end if") is .None
+    let m = with_patterns(a, b, "gift x end if 42 end") ?? fail std.Malformed { at: 0 }
+    assert m.start == 11 && m.body == " 42 "
+    assert with_patterns(a, b, "if 42") is .None
+}

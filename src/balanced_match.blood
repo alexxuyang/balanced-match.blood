@@ -1,0 +1,188 @@
+/// Nested delimiter matching for UTF-8 strings. See tools/LICENSE.balanced-match.
+namespace balanced_match
+
+/// Both offsets point to the first byte of their respective delimiters.
+@derive(Copy, Eq)
+pub struct Range {
+    pub start: u64
+    pub end: u64
+}
+
+pub struct Match {
+    pub start: u64
+    pub end: u64
+    pub pre: str
+    pub body: str
+    pub post: str
+}
+
+/// Search at or after a byte offset. Empty delimiters never match.
+@inline(always)
+pub fn range_from(open: str, close: str, text: str, from: u64) -> Option<Range> {
+    if from >= text.len { return .None }
+    if open.len == 1 && close.len == 1 { return ascii_range(open, close, text, from) }
+    if open.len == 0 || close.len == 0 { return .None }
+    nested_range(open, close, text, from)
+}
+
+/// A reverse pass over an incomplete outer pair needs only a counter.
+/// A closing token seen at depth zero anchors a candidate. Once that
+/// candidate closes in reverse, retain it until an earlier pair replaces it.
+priv fn recover(s: [u8], first: u64, a: u8, b: u8) -> Option<Range> {
+    let pending = 0u64
+    let end = 0u64
+    let best: Option<Range> = .None
+    let i = s.len
+    while i > first + 1 {
+        i -= 1
+        if s[i] == b {
+            if pending == 0 { end = i }
+            pending += 1
+        } else if pending != 0 && s[i] == a {
+            pending -= 1
+            if pending == 0 { best = .Some(Range { start: i, end: end }) }
+        }
+    }
+    best
+}
+
+/// Count instead of storing opening positions on the common, complete path.
+/// For an incomplete outer pair, replay only if some inner pair closed.
+@inline(always)
+priv fn ascii_range(open: str, close: str, text: str, from: u64) -> Option<Range> {
+    let s: [u8] = text
+    let a = std.text.byte(open, 0)
+    let b = std.text.byte(close, 0)
+    let first = from
+    if s[first] != a { first = std.bytes.find_byte(s, from + 1, s.len, a) }
+    if first == s.len { return .None }
+    let i = first + 1
+    if a == b {
+        let end = std.bytes.find_byte(s, i, s.len, b)
+        if end == s.len { return .None }
+        return .Some(Range { start: first, end: end })
+    }
+    let depth = 1u64
+    if s.len - i < 32 {
+        let any_close = false
+        for j in i..s.len {
+            if s[j] == b {
+                if depth == 1 { return .Some(Range { start: first, end: j }) }
+                depth -= 1
+                any_close = true
+            } else if s[j] == a { depth += 1 }
+        }
+        if any_close { return recover(s, first, a, b) }
+        return .None
+    }
+    let closed = false
+    while i < s.len {
+        // When there are fewer closers than the current depth, no prefix
+        // of this block can end the match. Order then doesn't matter.
+        if depth >= 8 && s.len - i >= 32 {
+            let block = std.simd.u8x32.load(s, i)
+            let closers = (block == b).bitmask().popcount().to_u64()
+            if depth > closers {
+                let opens = (block == a).bitmask().popcount().to_u64()
+                depth = depth - closers + opens
+                if closers != 0 { closed = true }
+                i += 32
+                continue
+            }
+        }
+        let c = s[i]
+        if c == b {
+            if depth == 1 { return .Some(Range { start: first, end: i }) }
+            depth -= 1
+            closed = true
+        } else if c == a {
+            depth += 1
+        } else if s.len - i > 32 && s[i + 1] != a && s[i + 1] != b {
+            i = std.bytes.find_byte2(s, i + 2, s.len, a, b)
+            continue
+        }
+        i += 1
+    }
+    if !closed { return .None }
+    recover(s, first, a, b)
+}
+
+priv fn nested_range(open: str, close: str, text: str, from: u64) -> Option<Range> {
+    let first = std.text.find_from(text, open, from) ?? return .None
+    let right = std.text.find_from(text, close, first + 1) ?? return .None
+    // Include a possible opening starting exactly at the closing delimiter.
+    let limit = if open.len <= text.len - right { right + open.len } else { text.len }
+    let left = std.text.find_sub_in(text, first + 1, limit, open) ?? text.len
+    if left > right || open == close {
+        return .Some(Range { start: first, end: right })
+    }
+
+    // The outer opening is implicit. A pending match with a smaller start
+    // supersedes a deeper one when the surrounding pair closes.
+    let stack: Vec<u64> = Vec.new()
+    let best = text.len
+    let finish = 0u64
+    while right < text.len {
+        if left <= right {
+            stack.push(left)
+            // Advance one byte to include overlapping occurrences. A nonempty
+            // UTF-8 needle cannot start on a continuation byte.
+            left = std.text.find_from(text, open, left + 1) ?? text.len
+        } else {
+            let start = stack.pop() ?? return .Some(Range { start: first, end: right })
+            if start < best {
+                best = start
+                finish = right
+            }
+            right = std.text.find_from(text, close, right + 1) ?? text.len
+        }
+    }
+    if best == text.len { return .None }
+    .Some(Range { start: best, end: finish })
+}
+
+pub fn range(open: str, close: str, text: str) -> Option<Range> {
+    range_from(open, close, text, 0)
+}
+
+/// Split the original text, retaining the prefix before the search offset.
+pub fn balanced_from(open: str, close: str, text: str, from: u64) -> Option<Match> {
+    let r = range_from(open, close, text, from) ?? return .None
+    let begin = r.start + open.len
+    let after = r.end + close.len
+    let body = if begin < r.end { text[begin..r.end].clone() } else { "" }
+    .Some(Match {
+        start: r.start, end: r.end, pre: text[0..r.start].clone(),
+        body: move body, post: text[after..text.len].clone()
+    })
+}
+
+pub fn balanced(open: str, close: str, text: str) -> Option<Match> {
+    balanced_from(open, close, text, 0)
+}
+
+/// Borrow slices of the input, without copying the matched text.
+@derive(Copy)
+pub struct MatchView {
+    pub start: u64
+    pub end: u64
+    pub pre: view str
+    pub body: view str
+    pub post: view str
+}
+
+@inline(always)
+pub fn balanced_view_from(open: str, close: str, text: view str, from: u64) -> Option<MatchView> {
+    let r = range_from(open, close, text, from) ?? return .None
+    let begin = r.start + open.len
+    let body_start = if begin < r.end { begin } else { r.end }
+    let after = r.end + close.len
+    .Some(MatchView {
+        start: r.start, end: r.end, pre: text[0..r.start],
+        body: text[body_start..r.end], post: text[after..text.len]
+    })
+}
+
+pub fn balanced_view(open: str, close: str, text: view str) -> Option<MatchView> {
+    balanced_view_from(open, close, text, 0)
+}
