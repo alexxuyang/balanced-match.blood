@@ -1,5 +1,7 @@
 # balanced-match.blood
 
+[![CI](https://github.com/alexxuyang/balanced-match.blood/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexxuyang/balanced-match.blood/actions/workflows/ci.yml)
+
 [English](README.md) · [v0.1.0](https://github.com/alexxuyang/balanced-match.blood/releases/tag/v0.1.0) · [MIT](LICENSE)
 
 在 UTF-8 文本中查找成对的分隔符，支持嵌套和多字符标记。包名为 `balanced_match`，纯 Blood 实现，无运行时依赖，无需系统能力。

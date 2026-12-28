@@ -1,5 +1,7 @@
 # balanced-match.blood
 
+[![CI](https://github.com/alexxuyang/balanced-match.blood/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexxuyang/balanced-match.blood/actions/workflows/ci.yml)
+
 [简体中文](README.zh-CN.md) · [v0.1.0](https://github.com/alexxuyang/balanced-match.blood/releases/tag/v0.1.0) · [MIT](LICENSE)
 
 Find a matching pair of nested delimiters in UTF-8 text. The pure Blood package `balanced_match` requires no dependencies or host capabilities.
