@@ -6,6 +6,8 @@
 
 Find a matching pair of nested delimiters in UTF-8 text. The pure Blood package `balanced_match` requires no dependencies or host capabilities.
 
+Cross-platform CI and weekly benchmarks use Blood 0.0.28. Select `compare_025` when running Benchmark manually to compare with 0.0.25 on the same Linux x64 runner.
+
 ## Quick start
 
 Run this in your Blood project.
@@ -141,7 +143,7 @@ blood test --release
 
 ### Reproduce the npm comparison and benchmarks
 
-Tested with Blood 0.0.25. The Node.js comparison checks 30,724 literal cases, converting npm positions to UTF-8 byte offsets. This includes every string of length 0 through 11 over `a` and `b` with seven delimiter combinations.
+Tested with Blood 0.0.28. The Node.js comparison checks 30,724 literal cases, converting npm positions to UTF-8 byte offsets. This includes every string of length 0 through 11 over `a` and `b` with seven delimiter combinations.
 
 ```sh
 set -eu
